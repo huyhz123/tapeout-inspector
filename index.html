@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TapeOut Circuit Inspector &amp; Verifier — X Layer</title>
+<style>
+  :root { --bg:#0b0f0d; --panel:#111714; --panel2:#0e130f; --line:#223028; --txt:#d7e8dc;
+    --mut:#8aa693; --acc:#3ddc84; --warn:#ffb454; --bad:#ff5d5d; --good:#3ddc84; --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font-family:var(--mono); font-size:14px; line-height:1.5; }
+  header { padding:18px 20px 10px; border-bottom:1px solid var(--line); }
+  h1 { margin:0 0 4px; font-size:20px; color:var(--acc); }
+  h1 small { color:var(--mut); font-size:12px; }
+  h2 { font-size:15px; color:var(--acc); margin:0 0 10px; }
+  h3 { font-size:13px; color:var(--txt); margin:14px 0 6px; }
+  .sub { color:var(--mut); font-size:12.5px; max-width:900px; }
+  main { display:grid; grid-template-columns:340px 1fr; gap:14px; padding:14px 20px 30px; }
+  @media (max-width:900px){ main{grid-template-columns:1fr;} }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px; margin-bottom:14px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  input[type=text], input[type=number], select { background:#0a0f0b; color:var(--txt); border:1px solid var(--line); border-radius:5px; padding:7px 9px; font-family:var(--mono); font-size:13px; }
+  input[type=text]{ flex:1; min-width:200px; }
+  input[type=number]{ width:130px; }
+  button { background:#17301f; color:var(--acc); border:1px solid #2c5238; border-radius:5px; padding:7px 12px; font-family:var(--mono); font-size:13px; cursor:pointer; }
+  button:hover { background:#1e4028; }
+  button:disabled { opacity:.45; cursor:default; }
+  button.primary { background:var(--acc); color:#04120a; border-color:var(--acc); font-weight:bold; }
+  button.danger { background:#3a1717; color:#ff8a8a; border-color:#5c2626; }
+  .mut { color:var(--mut); } .small { font-size:12px; } .addr { word-break:break-all; }
+  .ok { color:var(--good); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  .list { max-height:340px; overflow:auto; border:1px solid var(--line); border-radius:5px; }
+  .item { padding:7px 10px; border-bottom:1px solid #182219; cursor:pointer; }
+  .item:hover { background:#16241b; }
+  .item.sel { background:#1a3323; border-left:3px solid var(--acc); }
+  .item .r { float:right; color:var(--mut); font-size:12px; }
+  pre { background:#0a0f0b; border:1px solid var(--line); border-radius:5px; padding:10px; overflow:auto; font-size:12px; margin:8px 0; white-space:pre-wrap; word-break:break-all; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  td, th { border-bottom:1px solid #182219; padding:5px 6px; text-align:left; vertical-align:top; }
+  th { color:var(--mut); font-weight:normal; }
+  .bits { display:flex; flex-wrap:wrap; gap:4px; margin:6px 0; }
+  .bit { border:1px solid var(--line); border-radius:4px; padding:4px 7px; cursor:pointer; user-select:none; font-size:12px; }
+  .bit.on { background:var(--acc); color:#04120a; border-color:var(--acc); }
+  .pill { display:inline-block; border:1px solid var(--line); border-radius:20px; padding:2px 10px; font-size:12px; margin:2px 4px 2px 0; }
+  .pill.g { border-color:var(--good); color:var(--good); }
+  .pill.b { border-color:var(--bad); color:var(--bad); }
+  .bar { height:8px; background:#0a0f0b; border:1px solid var(--line); border-radius:4px; overflow:hidden; margin:6px 0; }
+  .bar > div { height:100%; background:var(--acc); width:0%; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px; }
+  .card { border:1px solid var(--line); border-radius:8px; padding:10px; background:var(--panel2); cursor:pointer; }
+  .card:hover { border-color:var(--acc); }
+  .card b { color:var(--acc); }
+  footer { padding:0 20px 30px; color:var(--mut); font-size:12px; }
+  #status { min-height:18px; }
+  .kv { display:grid; grid-template-columns:150px 1fr; gap:2px 10px; font-size:13px; }
+  .kv div:nth-child(odd){ color:var(--mut); }
+</style>
+</head>
+<body>
+<header>
+  <h1>▣ TapeOut Circuit Inspector &amp; Verifier <small>X Layer mainnet · chain 196 · read-only, no wallet</small></h1>
+  <p class="sub">Browse every TapeOut CPU on X Layer, decode any circuit's netlist into a NAND / LATCH / REF graph,
+  simulate it in your browser, and verify the simulation against the on-chain <code>eval()</code> / <code>step()</code> —
+  green when they agree, red with the exact differing vector when they don't. All reads are free <code>eth_call</code>s.</p>
+  <div class="row">
+    <label class="mut small" for="rpcUrl">RPC</label>
+    <input type="text" id="rpcUrl" value="https://rpc.xlayer.tech" spellcheck="false">
+    <button id="btnConnect">Connect</button>
+    <span id="netStatus" class="small mut">not connected</span>
+  </div>
+  <div id="status" class="small mut"></div>
+</header>
+
+<main>
+  <div>
+    <section>
+      <h2>1 · Factory CPUs</h2>
+      <div class="kv" id="factoryInfo"><div>factory</div><div class="addr">0x1f09daefa827f02cbb40967cc91b259763760761</div></div>
+      <div class="row">
+        <button id="btnLoadCpus">Load CPU list</button>
+        <button id="btnMoreCpus" disabled>Load 20 more</button>
+      </div>
+      <div class="bar"><div id="cpuBar"></div></div>
+      <div class="list" id="cpuList"><div class="item mut">Press “Load CPU list”.</div></div>
+      <h3>Open any CPU by address</h3>
+      <div class="row">
+        <input type="text" id="cpuAddr" placeholder="0x… circuits contract address" spellcheck="false">
+        <button id="btnOpenCpu">Open</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>2 · Circuits on this CPU</h2>
+      <div id="cpuDetail" class="small mut">No CPU selected.</div>
+      <div class="bar"><div id="cktBar"></div></div>
+      <div class="list" id="cktList"></div>
+    </section>
+
+    <section>
+      <h2>★ One-click examples</h2>
+      <div class="cards">
+        <div class="card" data-ex="xor"><b>XOR · CPU0 #1</b><br><span class="small mut">OnlyTestXLayer · 4 NAND · 2→1<br>00→0, 01→1, 10→1, 11→0</span></div>
+        <div class="card" data-ex="vx1"><b>ViperX #1 · leverage</b><br><span class="small mut">VXRG · 38 NAND · 16→1<br>pass when leverage ≤ 20×</span></div>
+        <div class="card" data-ex="vx2"><b>ViperX #2 · slippage</b><br><span class="small mut">VXRG · 41 NAND · 16→1<br>pass when slippage ≤ 2%</span></div>
+        <div class="card" data-ex="vx3"><b>ViperX #3 · drawdown</b><br><span class="small mut">VXRG · 37 NAND · 16→1<br>pass when drawdown ≤ 25%</span></div>
+        <div class="card" data-ex="vx4"><b>ViperX #4 · cooldown</b><br><span class="small mut">VXRG · 42 NAND · 16→1<br>pass when cooldown ≥ 10 s</span></div>
+        <div class="card" data-ex="ref106"><b>REF demo · CPU0 #106</b><br><span class="small mut">30 REFs to circuit #2 · 5→3<br>90 flattened gates</span></div>
+        <div class="card" data-ex="latch101"><b>LATCH demo · CPU0 #101</b><br><span class="small mut">2 bits of state via REF<br>step() walk, nIn 0</span></div>
+        <div class="card" data-ex="adder"><b>8-bit adder (ours)</b><br><span class="small mut">72 NAND · 0 LATCH · 16→9<br>not taped out yet — local only</span></div>
+      </div>
+    </section>
+  </div>
+
+  <div>
+    <section>
+      <h2>3 · Circuit inspector</h2>
+      <div id="cktDetail" class="small mut">Select a circuit (or an example) to inspect it.</div>
+      <div id="explainBox"></div>
+      <h3>Netlist</h3>
+      <pre id="netlistBox">—</pre>
+      <div class="row">
+        <button id="btnCopyNet">Copy netlist hex</button>
+        <button id="btnExplain">Explain this circuit</button>
+        <span id="explainStatus" class="small mut"></span>
+      </div>
+    </section>
+
+    <section>
+      <h2>4 · Simulate in-browser</h2>
+      <div id="simBox" class="small mut">No circuit loaded.</div>
+      <div id="simOut"></div>
+      <div class="row" id="stepRow" style="display:none">
+        <button id="btnStep">Step ▶ (advance state)</button>
+        <button id="btnResetState">Reset state to 0</button>
+        <span class="small mut">state: <code id="stateHex">0x</code></span>
+      </div>
+    </section>
+
+    <section>
+      <h2>5 · Verify against on-chain eval / step</h2>
+      <p class="small mut">Runs the same inputs on-chain and diffs them against the local simulation.
+      Exhaustive on-chain check is capped at 8 input bits (256 calls); larger circuits use boundary + random vectors.</p>
+      <div class="row">
+        <button id="btnVerifyOne" class="primary">Verify current input on-chain</button>
+        <button id="btnVerifyFull">Full truth-table check</button>
+        <button id="btnVerifyStop" class="danger" disabled>Stop</button>
+      </div>
+      <div class="bar"><div id="verBar"></div></div>
+      <div id="verifyOut" class="small"></div>
+    </section>
+
+    <section>
+      <h2>6 · Our circuit: 8-bit ripple-carry adder</h2>
+      <p class="small mut">72 NAND, 0 LATCH — 8 × 9-NAND full adders (the protocol's own reference size).
+      Inputs: A = bits 0–7, B = bits 8–15. Outputs: bits 0–7 = sum, bit 8 = carry-out.
+      Generated locally; <b>not taped out</b> (no real OKB spent). Rehearsal is a local anvil mainnet fork only.</p>
+      <div class="row">
+        <label>A <input type="number" id="adderA" value="200" min="0" max="255"></label>
+        <label>B <input type="number" id="adderB" value="100" min="0" max="255"></label>
+        <button id="btnAdderRun">Add</button>
+        <button id="btnAdderEdge">Run edge cases</button>
+        <button id="btnAdderCopy">Copy netlist</button>
+      </div>
+      <div id="adderOut" class="small"></div>
+      <pre id="adderNet">—</pre>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <p>Factory <code>0x1f09daefa827f02cbb40967cc91b259763760761</code> · CPU0 OnlyTestXLayer
+  <code>0x839bdD6fa7A66416A609A735e11DE5411B98574e</code> · ViperX Risk Guardian
+  <code>0xb57b56034e2dc25161e2512CfC40b24EA3bee1Fb</code> · Tape-out fee on ViperX: 0.0013 OKB (read live per CPU).
+  Factory <code>deployFee</code>/<code>protocolFee</code> raw values are 10,000,000 / 1,000,000 — units unverified, re-read before quoting any cost.
+  Contracts are UUPS-upgradeable and unaudited; this tool only reads. Nothing here deploys, tapes out, or spends anything.</p>
+  <p>Built for the X Layer TapeOut Accelerate 2026 hackathon. Wire format + semantics verified live against X Layer mainnet 2026-11-27 (see TESTS.md).</p>
+</footer>
+
+<!-- ethers.js v6.17.0 vendored locally (vendor/ethers.umd.min.js, MIT licence) so the
+     app has zero external script dependencies and works on DeWEB / file:// too.
+     CDN equivalent: https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js -->
+<script src="vendor/ethers.umd.min.js"></script>
+<script src="tapeout.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
